@@ -338,7 +338,8 @@ on the tested silicon revision. Card power is managed by LDO4 and GPIO45.
 The combined storage smoke test also passed with LittleFS, SD and default
 volume changes.
 The ESP32-C6-MINI-1-N4 is an SDIO-connected wireless companion, not a
-radio peripheral of the P4; hosted Wi-Fi/BLE requires separate support.
+radio peripheral of the P4. Hosted Wi-Fi and BLE are available through
+the existing portable networking APIs.
 GPIO20–GPIO21 passed digital GPIO and RMT pulse loopback checks.
 The ES8311 codec returned its chip ID over I2C; audio playback/recording
 has not yet been tested. The board also exposes MIPI-DSI and
@@ -622,6 +623,58 @@ Credentials are application data and are never compiled into these modules.
 
 TLS and `Net.HTTP` integration are not currently part of this module. The HTTP
 checks in the examples use plain local or test traffic.
+
+## Hosted Wi-Fi and BLE
+
+Some ESP32 boards have a separate wireless coprocessor instead of an
+integrated Wi-Fi radio. For profiles that declare `driver=esp_hosted`,
+importing ordinary `Embedded.Network.WiFi` / `ESP32.Network.WiFi` or
+`Embedded.Network.BLE` / `ESP32.Network.BLE` selects the ESP-Hosted
+backend automatically, according to the declared features. There is no additional
+application import or compiler directive.
+
+```sh
+bmk makeapp -r -x -board waveshare-p4-nano examples/wifi_scan.bmx
+```
+
+The first qualification uses ESP-IDF 6.1, ESP-Hosted 2.13.1 and
+esp_wifi_remote 1.6.5. The Nano's existing factory C6 firmware responds to
+SDIO and supports Wi-Fi scan records via the bulk scan RPC; the newer
+companion version query is not implemented by that factory image.
+Building and flashing the P4 application does not replace companion
+firmware. Both `wifi_scan.bmx` and `wifi_esp32.bmx` passed on the factory
+C6, including basic Wi-Fi controls, WPA2 SoftAP lifecycle and Wi-Fi
+reinitialization. `hosted_sd_coexist.bmx` passed scanning, file read/write,
+unmount and remount using the alternate one-bit SDMMC slot. The ordinary
+four-bit SD setting remains in effect without hosted wireless. The standard
+`wifi_live.bmx` and `network_failure.bmx` tests also passed:
+station association, DHCP, DNS, concurrent SoftAP, NTP/UDP, HTTP/TCP, wrong
+password recovery and socket resource reuse. `hosted_mqtt_live.bmx` provides
+a QoS 1 publish/subscribe roundtrip using a local MQTT broker; set its
+broker address before building. The roundtrip passed against a temporary
+local broker. `hosted_network_coexist.bmx` verified that Wi-Fi, wired
+Ethernet and SD operate concurrently and can be shut down independently.
+The network tests read Wi-Fi credentials from
+`sd::wifi.conf` (SSID and password on separate lines).
+Hosted BLE uses the existing NimBLE adapter with HCI carried over SDIO.
+The factory companion advertises BLE support but does not implement the
+newer remote controller-management RPCs. After confirming successful HCI
+sync, the adapter remembers pre-enabled-controller mode for subsequent
+initializations. It does not tear down the shared transport on BLE shutdown.
+`ble_scan.bmx` passed, and `hosted_wifi_ble_coexist.bmx` verified scanning,
+Wi-Fi DNS and independent Wi-Fi/BLE teardown and reinitialization. The
+standard `ble_client.bmx` and `ble_peripheral.bmx` examples completed a
+GATT discovery, write/notification roundtrip and disconnect in both role
+assignments between the hosted P4 and a native Baguette S3.
+
+For companion diagnostics and experimental staged firmware updates, explicitly
+import [ESP32.Network.Hosted](network.mod/hosted.mod/README.md). The
+`hosted_info.bmx` diagnostic is read-only and has passed on the Nano. Its
+factory companion does not support the management queries required by OTA;
+no factory firmware was replaced. End-to-end OTA and ESP-NOW are not yet
+qualified. Non-hosted applications do not include the ESP-Hosted components. See
+[board profile documentation](boards/README.md) for transport configuration
+and independent MicroSD slot selection.
 
 ## Wired Ethernet
 

@@ -3,6 +3,10 @@
 #include <string.h>
 
 #include "esp_err.h"
+#if CONFIG_ESP_HOSTED_ENABLED
+#include "esp_hosted.h"
+#include "esp_log.h"
+#endif
 #include "freertos/FreeRTOS.h"
 #include "freertos/portmacro.h"
 #include "host/ble_gap.h"
@@ -112,6 +116,10 @@ static uint32_t bmx_ble_dropped;
 static portMUX_TYPE bmx_ble_lock = portMUX_INITIALIZER_UNLOCKED;
 static bool bmx_ble_initialized;
 static bool bmx_ble_ready;
+#if CONFIG_ESP_HOSTED_ENABLED
+static bool bmx_ble_hosted_pre_enabled;
+static bool bmx_ble_hosted_pre_enabled_candidate;
+#endif
 static bool bmx_ble_scan_active;
 static bool bmx_ble_advertising_active;
 static bool bmx_ble_advertising_auto_restart;
@@ -667,6 +675,11 @@ static void bmx_ble_on_reset(int reason) {
 static void bmx_ble_on_sync(void) {
     int result = ble_hs_util_ensure_addr(0);
     if (result == 0) {
+#if CONFIG_ESP_HOSTED_ENABLED
+        portENTER_CRITICAL(&bmx_ble_lock);
+        if (bmx_ble_hosted_pre_enabled_candidate) bmx_ble_hosted_pre_enabled = true;
+        portEXIT_CRITICAL(&bmx_ble_lock);
+#endif
         bmx_ble_ready = true;
         bmx_ble_queue_status(BMX_BLE_READY, 0);
     } else {
@@ -680,6 +693,51 @@ static void bmx_ble_host_task(void *argument) {
     nimble_port_freertos_deinit();
 }
 
+#if CONFIG_ESP_HOSTED_ENABLED
+/* ESP-Hosted owns the transport, which may also be carrying Wi-Fi. Only
+ * manage the remote Bluetooth controller here; never tear down SDIO. */
+static bool bmx_ble_hosted_controller_initialized;
+static bool bmx_ble_hosted_controller_enabled;
+
+static void bmx_ble_hosted_release(void) {
+    if (bmx_ble_hosted_controller_enabled) {
+        esp_hosted_bt_controller_disable();
+        bmx_ble_hosted_controller_enabled = false;
+    }
+    if (bmx_ble_hosted_controller_initialized) {
+        esp_hosted_bt_controller_deinit(false);
+        bmx_ble_hosted_controller_initialized = false;
+    }
+}
+
+static esp_err_t bmx_ble_hosted_prepare(void) {
+    esp_err_t result = esp_hosted_connect_to_slave();
+    if (result != ESP_OK) return result;
+    portENTER_CRITICAL(&bmx_ble_lock);
+    bmx_ble_hosted_pre_enabled_candidate = false;
+    bool pre_enabled = bmx_ble_hosted_pre_enabled;
+    portEXIT_CRITICAL(&bmx_ble_lock);
+    if (pre_enabled) return ESP_OK;
+    esp_err_t init = esp_hosted_bt_controller_init();
+    bmx_ble_hosted_controller_initialized = init == ESP_OK;
+    esp_err_t enable = esp_hosted_bt_controller_enable();
+    bmx_ble_hosted_controller_enabled = enable == ESP_OK;
+    if (enable != ESP_OK && init == ESP_OK) {
+        bmx_ble_hosted_release();
+        return enable;
+    }
+    if (enable != ESP_OK) {
+        /* Older factory companions start the controller at boot and do not
+         * implement either RPC. NimBLE sync is the actual readiness check. */
+        portENTER_CRITICAL(&bmx_ble_lock);
+        bmx_ble_hosted_pre_enabled_candidate = true;
+        portEXIT_CRITICAL(&bmx_ble_lock);
+        ESP_LOGW("bmx_ble", "Hosted controller management unavailable; trying pre-enabled HCI");
+    }
+    return ESP_OK;
+}
+#endif
+
 int32_t bmx_embedded_ble_initialize(const uint8_t *name, uint32_t name_length) {
     if (bmx_ble_initialized) return ESP_OK;
     if (name_length > 248u || (name_length && !name)) return ESP_ERR_INVALID_ARG;
@@ -689,8 +747,17 @@ int32_t bmx_embedded_ble_initialize(const uint8_t *name, uint32_t name_length) {
         if (result == ESP_OK) result = nvs_flash_init();
     }
     if (result != ESP_OK) return result;
-    result = nimble_port_init();
+#if CONFIG_ESP_HOSTED_ENABLED
+    result = bmx_ble_hosted_prepare();
     if (result != ESP_OK) return result;
+#endif
+    result = nimble_port_init();
+    if (result != ESP_OK) {
+#if CONFIG_ESP_HOSTED_ENABLED
+        bmx_ble_hosted_release();
+#endif
+        return result;
+    }
     ble_hs_cfg.reset_cb = bmx_ble_on_reset;
     ble_hs_cfg.sync_cb = bmx_ble_on_sync;
     ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
@@ -712,6 +779,9 @@ int32_t bmx_embedded_ble_initialize(const uint8_t *name, uint32_t name_length) {
         int host_result = ble_svc_gap_device_name_set(text);
         if (host_result != 0) {
             nimble_port_deinit();
+#if CONFIG_ESP_HOSTED_ENABLED
+            bmx_ble_hosted_release();
+#endif
             return host_result;
         }
     }
@@ -720,6 +790,9 @@ int32_t bmx_embedded_ble_initialize(const uint8_t *name, uint32_t name_length) {
         if (host_result == 0) host_result = ble_gatts_add_svcs(bmx_ble_gatt_services);
         if (host_result != 0) {
             nimble_port_deinit();
+#if CONFIG_ESP_HOSTED_ENABLED
+            bmx_ble_hosted_release();
+#endif
             return host_result;
         }
     }
@@ -755,6 +828,9 @@ int32_t bmx_embedded_ble_deinitialize(void) {
     if (result != 0) return result;
     result = nimble_port_deinit();
     if (result != ESP_OK) return result;
+#if CONFIG_ESP_HOSTED_ENABLED
+    bmx_ble_hosted_release();
+#endif
     bmx_ble_initialized = false;
     bmx_ble_ready = false;
     bmx_ble_scan_active = false;

@@ -61,6 +61,14 @@ if (BLITZMAX_ESP32_BLE_ENABLED)
         "${ESP32_MODULE_ROOT}/network.mod/ble.mod/native/esp32_ble.c")
     list(APPEND BLITZMAX_ESP32_NETWORK_REQUIREMENTS bt nvs_flash)
 endif()
+list(FIND BLITZMAX_ESP32_MODULE_INITIALIZERS "__bb_esp32_network_hosted_hosted" BLITZMAX_ESP32_HOSTED_MANAGEMENT_INDEX)
+if (NOT BLITZMAX_ESP32_HOSTED_MANAGEMENT_INDEX EQUAL -1)
+    list(APPEND BLITZMAX_ESP32_NETWORK_SOURCES
+        "${ESP32_MODULE_ROOT}/network.mod/hosted.mod/native/esp32_hosted.c")
+endif()
+if (BLITZMAX_ESP32_HOSTED_ENABLED)
+    list(APPEND BLITZMAX_ESP32_NETWORK_REQUIREMENTS bmx_hosted_dependency espressif__esp_hosted espressif__esp_wifi_remote)
+endif()
 if (BLITZMAX_ESP32_WIFI_ENABLED)
     list(APPEND BLITZMAX_ESP32_NETWORK_SOURCES
         "${ESP32_MODULE_ROOT}/network.mod/wifi.mod/native/esp32_wifi.c")
@@ -238,6 +246,11 @@ if (NOT BLITZMAX_ESP32_BORDER_ROUTER_INDEX EQUAL -1)
     # The prebuilt OpenThread border-router archive uses mDNS symbols. Keep
     # mDNS after that archive for the static linker.
     target_link_libraries(openthread_br INTERFACE ${BLITZMAX_ESP32_MDNS_LIB})
+endif()
+
+if (BLITZMAX_ESP32_HOSTED_ENABLED)
+    idf_component_get_property(BLITZMAX_ESP32_HOSTED_LIB espressif__esp_hosted COMPONENT_LIB)
+    target_link_libraries(${COMPONENT_LIB} PRIVATE ${BLITZMAX_ESP32_HOSTED_LIB})
 endif()
 
 if (BLITZMAX_ESP32_WIFI_ENABLED)

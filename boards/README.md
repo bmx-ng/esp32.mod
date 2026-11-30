@@ -59,6 +59,24 @@ For externally clocked RMII, use the shared reference-clock GPIO for both
 These fields describe fixed board wiring; they do not claim that a cable, DHCP
 server, or reachable network is present.
 
+A board with an external ESP wireless processor can declare a
+`[resource.wireless_companion]` with `driver=esp_hosted`. The `target`
+identifies the remote chip; `features=wifi,ble` declares the supported radio
+services (omit an unsupported service). `interface=sdio` selects the current transport,
+`controller` is its SDMMC slot, and `frequency` is the bus clock in Hz.
+`clock`, `command`, `data0` through `data3` and `reset` refer to
+named host GPIOs. `active=high` means the companion enable signal is high
+during normal operation (low during reset); use `active=low` for an
+inverted enable circuit. This label follows ESP-Hosted's configuration.
+The companion firmware must implement the same transport and compatible RPCs.
+
+When the ordinary MicroSD slot conflicts with the hosted transport, an
+optional `[resource.microsd_hosted]` may override its `controller` (slot)
+and `interface` (one- or four-bit). Card signal pins and power wiring are
+inherited from the normal MicroSD resources. Without an alternative,
+a conflicting wireless/card build is rejected rather than reconfiguring an
+active bus. The alternative is applied only to hosted-radio applications.
+
 An onboard display resource records its controller `driver`, named `bus`, bus
 `address` where applicable, visible `width` and `height`, `pixel_format`, and
 any controller-RAM `x_offset`, `y_offset`, or mounting `rotation`. These are physical panel
