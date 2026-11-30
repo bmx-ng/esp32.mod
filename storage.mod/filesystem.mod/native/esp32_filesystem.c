@@ -6,6 +6,14 @@
 #include "esp_partition.h"
 #include "esp_vfs_fat.h"
 #include "sdmmc_cmd.h"
+#ifdef BMX_ESP32_BOARD_SDMMC_LDO
+#include "sd_pwr_ctrl_by_on_chip_ldo.h"
+#endif
+#ifdef BMX_ESP32_BOARD_SDMMC_POWER_PIN
+#include "driver/gpio.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#endif
 
 #include <dirent.h>
 #include <errno.h>
@@ -33,6 +41,21 @@ typedef struct BMXESP32Directory {
 static int32_t bmx_fs_mounted[2];
 static int32_t bmx_fs_error[2];
 static sdmmc_card_t *bmx_sd_card;
+#ifdef BMX_ESP32_BOARD_SDMMC_LDO
+static sd_pwr_ctrl_handle_t bmx_sd_power;
+#endif
+
+static void bmx_sd_power_release(void) {
+#ifdef BMX_ESP32_BOARD_SDMMC_POWER_PIN
+    gpio_set_level(BMX_ESP32_BOARD_SDMMC_POWER_PIN, !BMX_ESP32_BOARD_SDMMC_POWER_LEVEL);
+#endif
+#ifdef BMX_ESP32_BOARD_SDMMC_LDO
+    if (bmx_sd_power) {
+        sd_pwr_ctrl_del_on_chip_ldo(bmx_sd_power);
+        bmx_sd_power = NULL;
+    }
+#endif
+}
 
 static int32_t bmx_fs_set_error(int32_t volume, int32_t error) {
     if (volume >= 0 && volume < 2) bmx_fs_error[volume] = error;
@@ -128,19 +151,50 @@ int32_t bmx_esp32_sdcard_mount(int32_t format_if_failed) {
 #if defined(BMX_ESP32_BOARD_SDMMC_CLOCK) && defined(BMX_ESP32_BOARD_SDMMC_COMMAND) && defined(BMX_ESP32_BOARD_SDMMC_DATA0)
     sdmmc_host_t host = SDMMC_HOST_DEFAULT();
     host.slot = BMX_ESP32_BOARD_SDMMC_CONTROLLER;
+#ifdef BMX_ESP32_BOARD_SDMMC_FREQ_KHZ
+    host.max_freq_khz = BMX_ESP32_BOARD_SDMMC_FREQ_KHZ;
+#endif
     sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
     slot.width = 1;
     slot.clk = BMX_ESP32_BOARD_SDMMC_CLOCK;
     slot.cmd = BMX_ESP32_BOARD_SDMMC_COMMAND;
     slot.d0 = BMX_ESP32_BOARD_SDMMC_DATA0;
+#ifdef BMX_ESP32_BOARD_SDMMC_WIDTH
+    slot.width = BMX_ESP32_BOARD_SDMMC_WIDTH;
+    slot.d1 = BMX_ESP32_BOARD_SDMMC_DATA1;
+    slot.d2 = BMX_ESP32_BOARD_SDMMC_DATA2;
+    slot.d3 = BMX_ESP32_BOARD_SDMMC_DATA3;
+#endif
+    esp_err_t result;
+#ifdef BMX_ESP32_BOARD_SDMMC_LDO
+    sd_pwr_ctrl_ldo_config_t ldo_config = {.ldo_chan_id = BMX_ESP32_BOARD_SDMMC_LDO};
+    result = sd_pwr_ctrl_new_on_chip_ldo(&ldo_config, &bmx_sd_power);
+    if (result != ESP_OK) return bmx_fs_set_error(BMX_FS_SD, -(int32_t)result);
+    host.pwr_ctrl_handle = bmx_sd_power;
+#endif
+#ifdef BMX_ESP32_BOARD_SDMMC_POWER_PIN
+    result = gpio_set_level(BMX_ESP32_BOARD_SDMMC_POWER_PIN, !BMX_ESP32_BOARD_SDMMC_POWER_LEVEL);
+    if (result == ESP_OK)
+        result = gpio_set_direction(BMX_ESP32_BOARD_SDMMC_POWER_PIN, GPIO_MODE_OUTPUT);
+    if (result == ESP_OK) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+        result = gpio_set_level(BMX_ESP32_BOARD_SDMMC_POWER_PIN, BMX_ESP32_BOARD_SDMMC_POWER_LEVEL);
+    }
+    if (result != ESP_OK) {
+        bmx_sd_power_release();
+        return bmx_fs_set_error(BMX_FS_SD, -(int32_t)result);
+    }
+    vTaskDelay(pdMS_TO_TICKS(100));
+#endif
     slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
     esp_vfs_fat_sdmmc_mount_config_t config = {
         .format_if_mount_failed = format_if_failed != 0,
         .max_files = 8,
         .allocation_unit_size = 16 * 1024
     };
-    esp_err_t result = esp_vfs_fat_sdmmc_mount(BMX_SD_PATH, &host, &slot, &config, &bmx_sd_card);
+    result = esp_vfs_fat_sdmmc_mount(BMX_SD_PATH, &host, &slot, &config, &bmx_sd_card);
     if (result == ESP_OK) bmx_fs_mounted[BMX_FS_SD] = 1;
+    else bmx_sd_power_release();
     return bmx_fs_set_error(BMX_FS_SD, result == ESP_OK ? 0 : -(int32_t)result);
 #else
     (void)format_if_failed;
@@ -151,7 +205,7 @@ int32_t bmx_esp32_sdcard_mount(int32_t format_if_failed) {
 int32_t bmx_esp32_sdcard_unmount(void) {
     if (!bmx_fs_mounted[BMX_FS_SD]) return bmx_fs_set_error(BMX_FS_SD, 0);
     esp_err_t result = esp_vfs_fat_sdcard_unmount(BMX_SD_PATH, bmx_sd_card);
-    if (result == ESP_OK) { bmx_fs_mounted[BMX_FS_SD] = 0; bmx_sd_card = NULL; }
+    if (result == ESP_OK) { bmx_fs_mounted[BMX_FS_SD] = 0; bmx_sd_card = NULL; bmx_sd_power_release(); }
     return bmx_fs_set_error(BMX_FS_SD, result == ESP_OK ? 0 : -(int32_t)result);
 }
 

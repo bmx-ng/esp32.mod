@@ -66,10 +66,10 @@ If Not udp Or Not ConnectSocket(udp, addresses[0]) Then RuntimeError "NTP UDP co
 If Not udp.EnableEvents(SocketEventReadable | SocketEventError) Then RuntimeError "NTP UDP events failed"
 Local request:Byte[48]
 request[0] = $1b
-If udp.Send(request, request.length) <> request.length Then RuntimeError "NTP request failed"
+If udp.Send(Varptr request[0], Size_T(request.length)) <> request.length Then RuntimeError "NTP request failed"
 If Not WaitForSocketEvent(EVENT_SOCKETREADABLE, udp, 10000) Then RuntimeError "NTP response timed out"
 Local response:Byte[48]
-If udp.Recv(response, response.length) < 48 Then RuntimeError "NTP response was incomplete"
+If udp.Recv(Varptr response[0], Size_T(response.length)) < 48 Then RuntimeError "NTP response was incomplete"
 CloseSocket udp
 Print "UDP/NTP exchange passed"
 
@@ -90,7 +90,7 @@ MemFree(requestBytes)
 If sent <> requestLength Then RuntimeError "HTTP request failed"
 If Not WaitForSocketEvent(EVENT_SOCKETREADABLE, tcp, 10000) Then RuntimeError "HTTP response timed out"
 Local httpResponse:Byte[512]
-Local received:Long = tcp.Recv(httpResponse, httpResponse.length)
+Local received:Long = tcp.Recv(Varptr httpResponse[0], Size_T(httpResponse.length))
 If received <= 0 Then RuntimeError "HTTP response was empty"
 CloseSocket tcp
 Print "TCP/HTTP exchange passed; received " + received + " bytes"

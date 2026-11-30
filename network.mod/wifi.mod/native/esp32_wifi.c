@@ -1,5 +1,6 @@
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "esp_event.h"
@@ -65,6 +66,11 @@ static uint32_t bmx_wifi_pack_ip(esp_ip4_addr_t address) {
 static bool bmx_wifi_queue(const BMXWiFiEvent *event) {
     bool queued = false;
     portENTER_CRITICAL(&bmx_wifi_lock);
+    if (event->kind == BMX_WIFI_SCAN_COMPLETE &&
+            bmx_wifi_event_put - bmx_wifi_event_get >= BMX_WIFI_EVENT_CAPACITY) {
+        ++bmx_wifi_event_get;
+        if (bmx_wifi_dropped != UINT32_MAX) ++bmx_wifi_dropped;
+    }
     if (bmx_wifi_event_put - bmx_wifi_event_get < BMX_WIFI_EVENT_CAPACITY) {
         bmx_wifi_events[bmx_wifi_event_put & BMX_WIFI_EVENT_MASK] = *event;
         ++bmx_wifi_event_put;
@@ -124,22 +130,55 @@ static int32_t bmx_wifi_disconnect_status(uint8_t reason) {
     }
 }
 
+static void bmx_wifi_queue_scan_record(const wifi_ap_record_t *record) {
+    BMXWiFiEvent event = {0};
+    event.kind = BMX_WIFI_SCAN_RESULT;
+    event.ssid_length = (uint8_t)strnlen((const char *)record->ssid, sizeof(event.ssid));
+    memcpy(event.ssid, record->ssid, event.ssid_length);
+    memcpy(event.bssid, record->bssid, sizeof(event.bssid));
+    event.channel = record->primary;
+    event.rssi = record->rssi;
+    event.security = bmx_wifi_security(record->authmode);
+    bmx_wifi_queue(&event);
+}
+
+#if CONFIG_ESP_HOSTED_ENABLED
+static void bmx_wifi_note_dropped(uint32_t count) {
+    portENTER_CRITICAL(&bmx_wifi_lock);
+    if (count > UINT32_MAX - bmx_wifi_dropped) bmx_wifi_dropped = UINT32_MAX;
+    else bmx_wifi_dropped += count;
+    portEXIT_CRITICAL(&bmx_wifi_lock);
+}
+#endif
+
 static void bmx_wifi_scan_done(void) {
     uint16_t available = 0;
     if (esp_wifi_scan_get_ap_num(&available) == ESP_OK) {
+#if CONFIG_ESP_HOSTED_ENABLED
+        /* Older companion firmware implements bulk retrieval but not the
+         * individual AP-record RPC. Bound allocation by the event queue. */
+        uint16_t count = available < BMX_WIFI_EVENT_CAPACITY ?
+            available : BMX_WIFI_EVENT_CAPACITY - 1;
+        wifi_ap_record_t *records = count ? calloc(count, sizeof(*records)) : NULL;
+        if (records) {
+            if (esp_wifi_scan_get_ap_records(&count, records) == ESP_OK) {
+                for (uint16_t index = 0; index < count; ++index)
+                    bmx_wifi_queue_scan_record(&records[index]);
+                if (available > count) bmx_wifi_note_dropped(available - count);
+            } else {
+                bmx_wifi_note_dropped(available);
+            }
+            free(records);
+        } else if (available) {
+            bmx_wifi_note_dropped(available);
+        }
+#else
         for (uint16_t index = 0; index < available; ++index) {
             wifi_ap_record_t record;
             if (esp_wifi_scan_get_ap_record(&record) != ESP_OK) break;
-            BMXWiFiEvent event = {0};
-            event.kind = BMX_WIFI_SCAN_RESULT;
-            event.ssid_length = (uint8_t)strnlen((const char *)record.ssid, sizeof(event.ssid));
-            memcpy(event.ssid, record.ssid, event.ssid_length);
-            memcpy(event.bssid, record.bssid, sizeof(event.bssid));
-            event.channel = record.primary;
-            event.rssi = record.rssi;
-            event.security = bmx_wifi_security(record.authmode);
-            bmx_wifi_queue(&event);
+            bmx_wifi_queue_scan_record(&record);
         }
+#endif
         esp_wifi_clear_ap_list();
     }
     BMXWiFiEvent complete = {0};
@@ -261,7 +300,11 @@ int32_t bmx_embedded_wifi_initialized(void) { return bmx_wifi_initialized; }
 int32_t bmx_esp32_wifi_set_connectionless_wake_interval(int32_t interval) {
     if (!bmx_wifi_initialized) return ESP_ERR_INVALID_STATE;
     if (interval < 0 || interval > UINT16_MAX) return ESP_ERR_INVALID_ARG;
+#if CONFIG_ESP_HOSTED_ENABLED
+    return ESP_ERR_NOT_SUPPORTED;
+#else
     return esp_wifi_connectionless_module_set_wake_interval((uint16_t)interval);
+#endif
 }
 
 int32_t bmx_embedded_wifi_start_scan(void) {

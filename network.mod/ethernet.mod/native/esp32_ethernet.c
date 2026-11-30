@@ -255,6 +255,16 @@ int32_t bmx_embedded_ethernet_initialize(void) {
     emac_config.emac_dataif_gpio.rgmii.rxd1_num = BMX_ESP32_BOARD_ETHERNET_RXD1;
     emac_config.emac_dataif_gpio.rgmii.rxd2_num = BMX_ESP32_BOARD_ETHERNET_RXD2;
     emac_config.emac_dataif_gpio.rgmii.rxd3_num = BMX_ESP32_BOARD_ETHERNET_RXD3;
+#elif defined(BMX_ESP32_BOARD_ETHERNET_INTERFACE_RMII)
+    emac_config.interface = EMAC_DATA_INTERFACE_RMII;
+    emac_config.clock_config.rmii.clock_mode = EMAC_CLK_EXT_IN;
+    emac_config.clock_config.rmii.clock_gpio = BMX_ESP32_BOARD_ETHERNET_RX_CLOCK;
+    emac_config.emac_dataif_gpio.rmii.tx_en_num = BMX_ESP32_BOARD_ETHERNET_TX_CONTROL;
+    emac_config.emac_dataif_gpio.rmii.txd0_num = BMX_ESP32_BOARD_ETHERNET_TXD0;
+    emac_config.emac_dataif_gpio.rmii.txd1_num = BMX_ESP32_BOARD_ETHERNET_TXD1;
+    emac_config.emac_dataif_gpio.rmii.crs_dv_num = BMX_ESP32_BOARD_ETHERNET_RX_CONTROL;
+    emac_config.emac_dataif_gpio.rmii.rxd0_num = BMX_ESP32_BOARD_ETHERNET_RXD0;
+    emac_config.emac_dataif_gpio.rmii.rxd1_num = BMX_ESP32_BOARD_ETHERNET_RXD1;
 #else
 #error "The selected Ethernet interface is not implemented by ESP32.Network.Ethernet"
 #endif

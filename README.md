@@ -24,6 +24,7 @@ The currently validated targets use ESP-IDF 6.1:
 | ESP32-C5 | 32-bit RISC-V | `xiao_esp32c5` | 8 MiB flash, 8 MiB PSRAM, native USB |
 | ESP32-H2 | 32-bit RISC-V | `waveshare_h2_dev_kit_n4` | 4 MiB flash, native USB and CH343 UART bridge, no Wi-Fi or PSRAM |
 | ESP32-P4 | 32-bit RISC-V | `m5stack_stamp_p4` | 16 MiB flash, 32 MiB PSRAM, native USB, no onboard radio |
+| ESP32-P4 | 32-bit RISC-V | `waveshare_esp32_p4_nano` | 16 MiB flash, 32 MiB PSRAM, rev 3.1, UART bridge, RMII Ethernet, C6 companion |
 | ESP32-S31 | 32-bit RISC-V | `esp32_s31_korvo_1` | 16 MiB flash, 16 MiB PSRAM, UART bridge, MicroSD slot; ESP-IDF preview target |
 | ESP32-S31 | 32-bit RISC-V | `esp32_s31_function_coreboard_1` | 16 MiB flash, 16 MiB PSRAM, Gigabit Ethernet, audio, USB host; ESP-IDF preview target |
 
@@ -320,6 +321,34 @@ When exactly one compatible board is connected, upload selects it
 automatically. Set `ESPPORT` or `esp32.port` in `custom.bmk` when more than one
 device is available.
 
+### Waveshare ESP32-P4-NANO
+
+Use `-board waveshare_esp32_p4_nano` (alias `waveshare-p4-nano`). The
+profile selects ESP32-P4 production silicon revision 3.1 or later, UART console,
+16 MiB flash, 32 MiB PSRAM and dual 4 MiB OTA application partitions.
+The attached revision 3.1 board booted ESP-IDF 6.1 at 400 MHz; its
+32 MiB PSRAM passed the boot-time memory test at 200 MHz and was visible
+through `ESP32.Hardware.PSRAM`.
+
+The onboard IP101GRI uses RMII with an external 50 MHz reference clock. Our
+Ethernet smoke test passed at 100 Mbps full duplex with DHCP, DNS, NTP and HTTP.
+The microSD smoke test passed in four-bit mode at 20 MHz through host slot 1,
+including write, read and remount. Slot 0 produced intermittent write errors
+on the tested silicon revision. Card power is managed by LDO4 and GPIO45.
+The combined storage smoke test also passed with LittleFS, SD and default
+volume changes.
+The ESP32-C6-MINI-1-N4 is an SDIO-connected wireless companion, not a
+radio peripheral of the P4. Hosted Wi-Fi and BLE are available through
+the existing portable networking APIs.
+GPIO20–GPIO21 passed digital GPIO and RMT pulse loopback checks.
+The ES8311 codec returned its chip ID over I2C; audio playback/recording
+has not yet been tested. The board also exposes MIPI-DSI and
+MIPI-CSI connectors and USB host. These descriptions are hardware metadata,
+not a claim that all interfaces are implemented or hardware-tested.
+The power LED is not a programmable user LED. Consult the
+[manufacturer's documentation](https://docs.waveshare.com/ESP32-P4-NANO)
+before using header pins that share onboard signals.
+
 ## Tool configuration
 
 Tool locations and persistent defaults can be set in `bin/custom.bmk` within
@@ -595,6 +624,58 @@ Credentials are application data and are never compiled into these modules.
 TLS and `Net.HTTP` integration are not currently part of this module. The HTTP
 checks in the examples use plain local or test traffic.
 
+## Hosted Wi-Fi and BLE
+
+Some ESP32 boards have a separate wireless coprocessor instead of an
+integrated Wi-Fi radio. For profiles that declare `driver=esp_hosted`,
+importing ordinary `Embedded.Network.WiFi` / `ESP32.Network.WiFi` or
+`Embedded.Network.BLE` / `ESP32.Network.BLE` selects the ESP-Hosted
+backend automatically, according to the declared features. There is no additional
+application import or compiler directive.
+
+```sh
+bmk makeapp -r -x -board waveshare-p4-nano examples/wifi_scan.bmx
+```
+
+The first qualification uses ESP-IDF 6.1, ESP-Hosted 2.13.1 and
+esp_wifi_remote 1.6.5. The Nano's existing factory C6 firmware responds to
+SDIO and supports Wi-Fi scan records via the bulk scan RPC; the newer
+companion version query is not implemented by that factory image.
+Building and flashing the P4 application does not replace companion
+firmware. Both `wifi_scan.bmx` and `wifi_esp32.bmx` passed on the factory
+C6, including basic Wi-Fi controls, WPA2 SoftAP lifecycle and Wi-Fi
+reinitialization. `hosted_sd_coexist.bmx` passed scanning, file read/write,
+unmount and remount using the alternate one-bit SDMMC slot. The ordinary
+four-bit SD setting remains in effect without hosted wireless. The standard
+`wifi_live.bmx` and `network_failure.bmx` tests also passed:
+station association, DHCP, DNS, concurrent SoftAP, NTP/UDP, HTTP/TCP, wrong
+password recovery and socket resource reuse. `hosted_mqtt_live.bmx` provides
+a QoS 1 publish/subscribe roundtrip using a local MQTT broker; set its
+broker address before building. The roundtrip passed against a temporary
+local broker. `hosted_network_coexist.bmx` verified that Wi-Fi, wired
+Ethernet and SD operate concurrently and can be shut down independently.
+The network tests read Wi-Fi credentials from
+`sd::wifi.conf` (SSID and password on separate lines).
+Hosted BLE uses the existing NimBLE adapter with HCI carried over SDIO.
+The factory companion advertises BLE support but does not implement the
+newer remote controller-management RPCs. After confirming successful HCI
+sync, the adapter remembers pre-enabled-controller mode for subsequent
+initializations. It does not tear down the shared transport on BLE shutdown.
+`ble_scan.bmx` passed, and `hosted_wifi_ble_coexist.bmx` verified scanning,
+Wi-Fi DNS and independent Wi-Fi/BLE teardown and reinitialization. The
+standard `ble_client.bmx` and `ble_peripheral.bmx` examples completed a
+GATT discovery, write/notification roundtrip and disconnect in both role
+assignments between the hosted P4 and a native Baguette S3.
+
+For companion diagnostics and experimental staged firmware updates, explicitly
+import [ESP32.Network.Hosted](network.mod/hosted.mod/README.md). The
+`hosted_info.bmx` diagnostic is read-only and has passed on the Nano. Its
+factory companion does not support the management queries required by OTA;
+no factory firmware was replaced. End-to-end OTA and ESP-NOW are not yet
+qualified. Non-hosted applications do not include the ESP-Hosted components. See
+[board profile documentation](boards/README.md) for transport configuration
+and independent MicroSD slot selection.
+
 ## Wired Ethernet
 
 `Embedded.Network.Ethernet` provides portable initialization, teardown, link
@@ -612,7 +693,8 @@ up. `EthernetMakeDefault()` explicitly selects Ethernet; alternatively,
 
 The first qualified adapter is the ESP32-S31-Function-CoreBoard-1 onboard
 YT8531DC PHY over RGMII. Its profile also selects APLL for the RGMII transmit
-clock because the board's 200 MHz PSRAM occupies MPLL. Applications on profiles
+clock because the board's 200 MHz PSRAM occupies MPLL. The Waveshare ESP32-P4-NANO
+uses an IP101GRI RMII PHY with an external reference clock. Applications on profiles
 without a supported Ethernet resource fail at build time rather than silently
 using guessed wiring. [`ethernet_live.bmx`](examples/ethernet_live.bmx) verifies
 DHCP, DNS, NTP over UDP, HTTP over TCP, and guarded teardown.
