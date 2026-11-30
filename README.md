@@ -335,8 +335,11 @@ Ethernet smoke test passed at 100 Mbps full duplex with DHCP, DNS, NTP and HTTP.
 The microSD smoke test passed in four-bit mode at 20 MHz through host slot 1,
 including write, read and remount. Slot 0 produced intermittent write errors
 on the tested silicon revision. Card power is managed by LDO4 and GPIO45.
+The combined storage smoke test also passed with LittleFS, SD and default
+volume changes.
 The ESP32-C6-MINI-1-N4 is an SDIO-connected wireless companion, not a
 radio peripheral of the P4; hosted Wi-Fi/BLE requires separate support.
+GPIO20–GPIO21 passed digital GPIO and RMT pulse loopback checks.
 The ES8311 codec returned its chip ID over I2C; audio playback/recording
 has not yet been tested. The board also exposes MIPI-DSI and
 MIPI-CSI connectors and USB host. These descriptions are hardware metadata,
