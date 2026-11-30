@@ -24,6 +24,7 @@ The currently validated targets use ESP-IDF 6.1:
 | ESP32-C5 | 32-bit RISC-V | `xiao_esp32c5` | 8 MiB flash, 8 MiB PSRAM, native USB |
 | ESP32-H2 | 32-bit RISC-V | `waveshare_h2_dev_kit_n4` | 4 MiB flash, native USB and CH343 UART bridge, no Wi-Fi or PSRAM |
 | ESP32-P4 | 32-bit RISC-V | `m5stack_stamp_p4` | 16 MiB flash, 32 MiB PSRAM, native USB, no onboard radio |
+| ESP32-P4 | 32-bit RISC-V | `waveshare_esp32_p4_nano` | 16 MiB flash, 32 MiB PSRAM, rev 3.1, UART bridge, RMII Ethernet, C6 companion |
 | ESP32-S31 | 32-bit RISC-V | `esp32_s31_korvo_1` | 16 MiB flash, 16 MiB PSRAM, UART bridge, MicroSD slot; ESP-IDF preview target |
 | ESP32-S31 | 32-bit RISC-V | `esp32_s31_function_coreboard_1` | 16 MiB flash, 16 MiB PSRAM, Gigabit Ethernet, audio, USB host; ESP-IDF preview target |
 
@@ -320,6 +321,30 @@ When exactly one compatible board is connected, upload selects it
 automatically. Set `ESPPORT` or `esp32.port` in `custom.bmk` when more than one
 device is available.
 
+### Waveshare ESP32-P4-NANO
+
+Use `-board waveshare_esp32_p4_nano` (alias `waveshare-p4-nano`). The
+profile selects ESP32-P4 production silicon revision 3.1 or later, UART console,
+16 MiB flash, 32 MiB PSRAM and dual 4 MiB OTA application partitions.
+The attached revision 3.1 board booted ESP-IDF 6.1 at 400 MHz; its
+32 MiB PSRAM passed the boot-time memory test at 200 MHz and was visible
+through `ESP32.Hardware.PSRAM`.
+
+The onboard IP101GRI uses RMII with an external 50 MHz reference clock. Our
+Ethernet smoke test passed at 100 Mbps full duplex with DHCP, DNS, NTP and HTTP.
+The microSD smoke test passed in four-bit mode at 20 MHz through host slot 1,
+including write, read and remount. Slot 0 produced intermittent write errors
+on the tested silicon revision. Card power is managed by LDO4 and GPIO45.
+The ESP32-C6-MINI-1-N4 is an SDIO-connected wireless companion, not a
+radio peripheral of the P4; hosted Wi-Fi/BLE requires separate support.
+The ES8311 codec returned its chip ID over I2C; audio playback/recording
+has not yet been tested. The board also exposes MIPI-DSI and
+MIPI-CSI connectors and USB host. These descriptions are hardware metadata,
+not a claim that all interfaces are implemented or hardware-tested.
+The power LED is not a programmable user LED. Consult the
+[manufacturer's documentation](https://docs.waveshare.com/ESP32-P4-NANO)
+before using header pins that share onboard signals.
+
 ## Tool configuration
 
 Tool locations and persistent defaults can be set in `bin/custom.bmk` within
@@ -612,7 +637,8 @@ up. `EthernetMakeDefault()` explicitly selects Ethernet; alternatively,
 
 The first qualified adapter is the ESP32-S31-Function-CoreBoard-1 onboard
 YT8531DC PHY over RGMII. Its profile also selects APLL for the RGMII transmit
-clock because the board's 200 MHz PSRAM occupies MPLL. Applications on profiles
+clock because the board's 200 MHz PSRAM occupies MPLL. The Waveshare ESP32-P4-NANO
+uses an IP101GRI RMII PHY with an external reference clock. Applications on profiles
 without a supported Ethernet resource fail at build time rather than silently
 using guessed wiring. [`ethernet_live.bmx`](examples/ethernet_live.bmx) verifies
 DHCP, DNS, NTP over UDP, HTTP over TCP, and guarded teardown.

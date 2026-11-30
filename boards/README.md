@@ -35,6 +35,13 @@ A `partitions` entry in `[build]` selects the board's partition CSV. Persistent
 internal storage uses a data partition named `storage` with subtype
 `littlefs`. An SD resource names its controller and signal pins; this is board
 wiring metadata, not evidence that a card is present or formatted.
+Use `interface=sdmmc_4bit` with `data0` through `data3` to enable
+four-bit transfers; existing one-bit profiles retain their original behavior. An
+optional `frequency` sets the maximum SDMMC clock in Hz (400 kHz to 40 MHz).
+An optional `[resource.microsd_power]` specifies an on-chip regulator
+(`type=on_chip_ldo`, `controller` = LDO channel), a power-enable `pin` and
+`active=low` or `active=high`. The filesystem adapter owns the regulator and
+switch while the card is mounted.
 
 An OTA-capable table has an `otadata` data partition and at least two `ota_n`
 application slots. Application slots must be large enough for the complete
@@ -46,6 +53,9 @@ named signal pins. RGMII profiles use `mdc`, `mdio`, `reset`, optional
 `interrupt`, `tx_clock`, `rx_clock`, `tx_control`, `rx_control`, and
 `txd0`-`txd3`/`rxd0`-`rxd3`. `phy_ref_clock` is available when the board routes
 one. Clock-source constraints belong in the profile's `sdkconfig.defaults`.
+For externally clocked RMII, use the shared reference-clock GPIO for both
+`tx_clock` and `rx_clock`, and the TX enable and CRS_DV pins for
+`tx_control` and `rx_control` respectively.
 These fields describe fixed board wiring; they do not claim that a cable, DHCP
 server, or reachable network is present.
 
