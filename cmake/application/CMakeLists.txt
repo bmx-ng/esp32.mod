@@ -166,7 +166,7 @@ elseif (NOT BLITZMAX_ESP32_PROJECT_NET_INDEX EQUAL -1)
     set(BLITZMAX_ESP32_BLE_ENABLED FALSE CACHE BOOL "Build the BlitzMax ESP32 BLE adapter" FORCE)
     set(BLITZMAX_ESP32_NET_ENABLED TRUE CACHE BOOL "Build BlitzMax socket support" FORCE)
 else()
-    if (BLITZMAX_ESP32_PROJECT_RMT_INDEX EQUAL -1 AND
+    if (NOT BLITZMAX_ESP32_LP_C AND BLITZMAX_ESP32_PROJECT_RMT_INDEX EQUAL -1 AND
             BLITZMAX_ESP32_PROJECT_RGB_DISPLAY_INDEX EQUAL -1 AND
             BLITZMAX_ESP32_PROJECT_GT1151_INDEX EQUAL -1 AND
             BLITZMAX_ESP32_PROJECT_ETHERNET_INDEX EQUAL -1)
@@ -240,6 +240,10 @@ if (NOT BLITZMAX_ESP32_PROJECT_THREAD_INDEX EQUAL -1)
 endif()
 if ("__bb_esp32_network_threadborderrouter_threadborderrouter" IN_LIST BLITZMAX_ESP32_MODULE_INITIALIZERS)
     list(APPEND COMPONENTS bmx_thread_border_router_dependency espressif__mdns)
+endif()
+if (BLITZMAX_ESP32_LP_C)
+    # LP's sub-build needs include paths outside the HP dependency closure.
+    unset(COMPONENTS)
 endif()
 project(${BLITZMAX_OUTPUT_NAME})
 if ("__bb_embedded_network_threadcoapblock_threadcoapblock" IN_LIST BLITZMAX_ESP32_MODULE_INITIALIZERS)

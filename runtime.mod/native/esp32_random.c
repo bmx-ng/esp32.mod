@@ -6,6 +6,7 @@
 #include "esp_random.h"
 
 static int32_t bmx_esp32_internal_entropy_enabled;
+static int32_t bmx_esp32_internal_entropy_used;
 
 extern int32_t bmx_esp32_adc_any_initialized(void);
 
@@ -28,6 +29,7 @@ void bmx_esp32_random_enable_internal_entropy(void) {
     if (bmx_esp32_internal_entropy_enabled || bmx_esp32_adc_any_initialized()) return;
     bootloader_random_enable();
     bmx_esp32_internal_entropy_enabled = 1;
+    bmx_esp32_internal_entropy_used = 1;
 }
 
 void bmx_esp32_random_disable_internal_entropy(void) {
@@ -38,4 +40,9 @@ void bmx_esp32_random_disable_internal_entropy(void) {
 
 int32_t bmx_esp32_random_internal_entropy_enabled(void) {
     return bmx_esp32_internal_entropy_enabled;
+}
+
+/* LP ADC setup requires an untouched ADC power state on this HP boot. */
+int32_t bmx_esp32_random_internal_entropy_used(void) {
+    return bmx_esp32_internal_entropy_used;
 }
