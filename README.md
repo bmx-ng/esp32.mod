@@ -379,6 +379,7 @@ The corresponding environment variables are:
 | `esp32.target` | — | Default board profile when `-board` is omitted |
 | `esp32.heap.region` | — | Default managed-heap region, `sram` or `psram` |
 | `esp32.stack` | — | ESP-IDF main-task stack size; defaults to `16k` for BlitzMax precise-GC call frames |
+| `esp32.lp.ram` | — | LP RAM reservation for `-ulp-source`; defaults to `4k`, with a validated chip-specific maximum |
 | `esp32.zigbee.stack` | `BMX_ESP32_ZIGBEE_STACK_MODE` | Zigbee library mode: `zczr` for coordinator/router or `zed` for end device |
 | `esp32.zigbee.partitions` | `BMX_ESP32_ZIGBEE_PARTITIONS` | Optional Zigbee partition table; relative paths use the application's source directory |
 

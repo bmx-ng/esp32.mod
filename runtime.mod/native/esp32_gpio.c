@@ -104,6 +104,7 @@ int32_t bmx_embedded_gpio_get_output(uint32_t gpio) {
     return bmx_esp32_gpio_output[gpio] != 0;
 }
 
+
 /* Restore cached GPIO state while a sleep hold still protects the pad. The
    hold is released by the power adapter only after these register writes. */
 int32_t bmx_esp32_gpio_restore_held(uint32_t gpio) {

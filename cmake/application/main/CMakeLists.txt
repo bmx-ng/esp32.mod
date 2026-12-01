@@ -32,7 +32,7 @@ set(BLITZMAX_ESP32_RMT_REQUIREMENTS)
 set(BLITZMAX_ESP32_PULSE_COUNTER_SOURCES)
 set(BLITZMAX_ESP32_GPTIMER_SOURCES)
 set(BLITZMAX_ESP32_DISPLAY_REQUIREMENTS)
-set(BLITZMAX_ESP32_TOUCH_REQUIREMENTS)
+set(BLITZMAX_ESP32_TOUCH_REQUIREMENTS esp_driver_touch_sens)
 if (BLITZMAX_ESP32_RGB_DISPLAY_ENABLED)
     list(APPEND BLITZMAX_ESP32_DISPLAY_REQUIREMENTS esp_driver_ppa esp_lcd)
 endif()
@@ -184,6 +184,12 @@ set(BLITZMAX_ESP32_SOURCES
     "${BRL_BLITZ_ROOT}/ryu/ryu/d2s.c"
 )
 
+set(BLITZMAX_ESP32_LP_REQUIREMENTS)
+if (BLITZMAX_ESP32_LP_C)
+    list(APPEND BLITZMAX_ESP32_SOURCES "${CMAKE_CURRENT_LIST_DIR}/lp_support.c")
+    list(APPEND BLITZMAX_ESP32_LP_REQUIREMENTS ulp)
+endif()
+
 option(BLITZMAX_ESP32_GC_MULTICORE "Enable the internal two-task managed GC prototype" OFF)
 if (BLITZMAX_ESP32_GC_MULTICORE)
     list(APPEND BLITZMAX_ESP32_SOURCES
@@ -199,8 +205,62 @@ idf_component_register(
         "${BLITZMAX_APPLICATION_ROOT}"
         "${BRL_BLITZ_ROOT}"
         "${BRL_BLITZ_ROOT}/ryu"
+    REQUIRES ${BLITZMAX_ESP32_LP_REQUIREMENTS}
     PRIV_REQUIRES app_update bootloader_support esp_adc esp_driver_gpio esp_driver_gptimer esp_driver_i2c esp_driver_ledc esp_driver_pcnt esp_driver_sdmmc esp_driver_spi esp_driver_uart esp_hw_support esp_partition esp_psram esp_system esp_timer fatfs freertos heap joltwallet__littlefs nvs_flash sdmmc ${BLITZMAX_ESP32_NETWORK_REQUIREMENTS} ${BLITZMAX_ESP32_RMT_REQUIREMENTS} ${BLITZMAX_ESP32_DISPLAY_REQUIREMENTS} ${BLITZMAX_ESP32_TOUCH_REQUIREMENTS}
 )
+if (BLITZMAX_ESP32_LP_C)
+    if (IDF_TARGET STREQUAL "esp32p4")
+        target_include_directories(${COMPONENT_LIB} PRIVATE
+            "${IDF_PATH}/components/esp_driver_touch_sens/common")
+    endif()
+    # ulp_embed_binary passes this component's public includes into the LP
+    # external project. The ordinary HP source graph keeps most HAL includes
+    # private, so expose the LP dependencies explicitly for that sub-build.
+    foreach(lp_dependency IN ITEMS
+            esp_adc esp_driver_gpio esp_driver_i2s esp_driver_uart
+            esp_hal_clock esp_hal_gpspi esp_hal_i2c esp_hal_i2s
+            esp_hal_rtc_timer esp_hal_touch_sens vfs ulp)
+        idf_component_get_property(lp_dependency_lib ${lp_dependency} COMPONENT_LIB)
+        target_include_directories(${COMPONENT_LIB} PUBLIC
+            "$<TARGET_PROPERTY:${lp_dependency_lib},INTERFACE_INCLUDE_DIRECTORIES>")
+    endforeach()
+    set(BLITZMAX_ESP32_LP_SOURCES
+        "${BLITZMAX_ESP32_LP_C}"
+        ${BLITZMAX_ESP32_LP_MODULES}
+        "${CMAKE_CURRENT_LIST_DIR}/lp_gpio.c"
+        "${CMAKE_CURRENT_LIST_DIR}/lp_api.c"
+        "${CMAKE_CURRENT_LIST_DIR}/lp_i2c.c"
+        "${CMAKE_CURRENT_LIST_DIR}/lp_irq.c"
+        "${CMAKE_CURRENT_LIST_DIR}/lp_uart.c")
+    if (BLITZMAX_ESP32_LP_ADC)
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE BMX_ESP32_LP_ADC=1)
+        list(APPEND BLITZMAX_ESP32_LP_SOURCES "${CMAKE_CURRENT_LIST_DIR}/lp_adc.c")
+    endif()
+    if (BLITZMAX_ESP32_LP_SPI)
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE BMX_ESP32_LP_SPI=1)
+        list(APPEND BLITZMAX_ESP32_LP_SOURCES "${CMAKE_CURRENT_LIST_DIR}/lp_spi.c")
+    endif()
+    if (BLITZMAX_ESP32_LP_SYNC)
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE BMX_ESP32_LP_SYNC=1)
+        list(APPEND BLITZMAX_ESP32_LP_SOURCES "${CMAKE_CURRENT_LIST_DIR}/lp_sync.c")
+    endif()
+    # Use the IDF LP project setup with a local LP CMake project so math
+    # operators can link libm without adding HP runtime dependencies.
+    set(BLITZMAX_ESP32_LP_PROJECT "${CMAKE_CURRENT_LIST_DIR}/lp_project")
+    set(BLITZMAX_ESP32_LP_CACHE "${CMAKE_CURRENT_BINARY_DIR}/lp_core_main/CMakeCache.txt")
+    if (EXISTS "${BLITZMAX_ESP32_LP_CACHE}")
+        file(STRINGS "${BLITZMAX_ESP32_LP_CACHE}" BLITZMAX_ESP32_LP_HOME
+            REGEX "^CMAKE_HOME_DIRECTORY:INTERNAL=")
+        if (BLITZMAX_ESP32_LP_HOME AND
+                NOT BLITZMAX_ESP32_LP_HOME STREQUAL
+                "CMAKE_HOME_DIRECTORY:INTERNAL=${BLITZMAX_ESP32_LP_PROJECT}")
+            file(REMOVE_RECURSE "${CMAKE_CURRENT_BINARY_DIR}/lp_core_main")
+            file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/lp_core_main")
+        endif()
+    endif()
+    __setup_ulp_project(lp_core_main "${BLITZMAX_ESP32_LP_PROJECT}"
+        "ulp_" "" "${BLITZMAX_ESP32_LP_SOURCES}" "${CMAKE_CURRENT_LIST_DIR}/lp_support.c")
+endif()
 if (NOT BLITZMAX_ESP32_HTTPSTLS_INDEX EQUAL -1)
     idf_component_get_property(BLITZMAX_ESP32_MBEDTLS_LIB mbedtls COMPONENT_LIB)
     target_link_libraries(${COMPONENT_LIB} PRIVATE ${BLITZMAX_ESP32_MBEDTLS_LIB})

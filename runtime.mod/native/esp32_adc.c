@@ -10,6 +10,7 @@
 #include "soc/soc_caps.h"
 
 static adc_oneshot_unit_handle_t bmx_esp32_adc_units[SOC_ADC_PERIPH_NUM];
+static int32_t bmx_esp32_lp_adc_reserved;
 static uint8_t bmx_esp32_adc_configured[SOC_ADC_PERIPH_NUM][SOC_ADC_MAX_CHANNEL_NUM];
 static uint8_t bmx_esp32_adc_attenuation[SOC_ADC_PERIPH_NUM][SOC_ADC_MAX_CHANNEL_NUM];
 static adc_cali_handle_t bmx_esp32_adc_calibration[SOC_ADC_PERIPH_NUM][SOC_ADC_MAX_CHANNEL_NUM];
@@ -17,7 +18,14 @@ static uint8_t bmx_esp32_adc_calibration_scheme[SOC_ADC_PERIPH_NUM][SOC_ADC_MAX_
 
 extern int32_t bmx_esp32_random_internal_entropy_enabled(void);
 
+/* HP-side LP preparation reserves the converter until the next HP reset.
+ * Internal RNG entropy uses the ADC too and must not disturb the LP unit. */
+void bmx_esp32_adc_mark_lp_initialized(void) {
+    bmx_esp32_lp_adc_reserved = 1;
+}
+
 int32_t bmx_esp32_adc_any_initialized(void) {
+    if (bmx_esp32_lp_adc_reserved) return 1;
     for (uint32_t unit = 0; unit < SOC_ADC_PERIPH_NUM; ++unit) {
         if (bmx_esp32_adc_units[unit]) return 1;
     }

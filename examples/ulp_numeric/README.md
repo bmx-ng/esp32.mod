@@ -1,0 +1,5 @@
+# LP 64-bit and floating-point audit
+
+Build with `-l esp32 -board waveshare_esp32_p4_nano -ulp-source numeric_lp.bmx main.bmx`. The local `pre.bmk` reserves 16,256 bytes of LP RAM for software arithmetic helpers and stack. The slightly reduced reservation leaves room for board-specific LP linker sections on C5/C6.
+
+The LP image exercises `Long`, `ULong`, `Float`, `Double` and `Float64`: signed and unsigned 64-bit division and remainder, shifts, multiplication, floating division, multiplication and remainder, integer/float conversions, value structs, fixed arrays, and typed shared fields. The main CPU checks the independently linked shared values. Neither program uses a managed LP runtime. Floating arithmetic on this RV32 target uses software compiler helpers; floating `Mod` links the LP toolchain's math library. `^` is supported, but including it in this already-large image exceeds its LP RAM reservation. See the separate [power example](../ulp_power/README.md). Inspect the reported LP image size and stack headroom for each application.

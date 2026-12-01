@@ -1,0 +1,12 @@
+Global adcEvents:UInt {lp_shared}
+Global adcValue:UInt {lp_shared}
+Global adcResult:Int {lp_shared}
+Global touchEvents:UInt {lp_shared}
+Global touchSmooth:UInt {lp_shared}
+Global touchBenchmark:UInt {lp_shared}
+Global touchReads:Int {lp_shared}
+Global touchActiveCount:UInt {lp_shared}
+Global touchInactiveCount:UInt {lp_shared}
+Global touchMin:UInt {lp_shared}
+Global touchMax:UInt {lp_shared}
+Global done:Int {lp_shared}
