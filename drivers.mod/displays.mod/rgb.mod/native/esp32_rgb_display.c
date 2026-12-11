@@ -35,6 +35,22 @@ typedef struct {
     int32_t previous_dirty_y1;
 } bmx_esp32_rgb_display_t;
 
+/* Optional application profiling hook. Runs in the presenting task around
+   the blocking frame-complete take, excluding submit and framebuffer copy. */
+extern void bmx_esp32_rgb_trace_frame_wait(int entering) __attribute__((weak));
+
+extern void bmx_esp32_rgb_trace_preserve(int entering) __attribute__((weak));
+
+/* Optional VSYNC counter hook. Called in interrupt context; use IRAM-safe code. */
+extern void bmx_esp32_rgb_trace_vsync(void) __attribute__((weak));
+
+static BaseType_t wait_frame_complete(bmx_esp32_rgb_display_t *display) {
+    if (bmx_esp32_rgb_trace_frame_wait) bmx_esp32_rgb_trace_frame_wait(1);
+    BaseType_t result = xSemaphoreTake(display->frame_complete, pdMS_TO_TICKS(1000));
+    if (bmx_esp32_rgb_trace_frame_wait) bmx_esp32_rgb_trace_frame_wait(0);
+    return result;
+}
+
 static int32_t last_error;
 
 int32_t bmx_esp32_rgb_display_supported(void) { return 1; }
@@ -49,6 +65,7 @@ static void bmx_esp32_rgb_display_preserve_next(
         return;
     }
 
+    if (bmx_esp32_rgb_trace_preserve) bmx_esp32_rgb_trace_preserve(1);
     /* A triple-buffered render target is two submitted frames behind the
        source. Bring it through the preceding frame before applying the
        current changes. Double buffering is only one frame behind. */
@@ -59,6 +76,8 @@ static void bmx_esp32_rgb_display_preserve_next(
     }
     rgb_copy_region(display->stride, destination, source,
         x0, y0, x1, y1);
+
+    if (bmx_esp32_rgb_trace_preserve) bmx_esp32_rgb_trace_preserve(0);
 
     if (display->framebuffer_count == 3) {
         display->previous_dirty_x0 = x0;
@@ -77,6 +96,7 @@ static bool IRAM_ATTR bmx_esp32_rgb_display_on_vsync(
     bmx_esp32_rgb_display_t *display = user_ctx;
     BaseType_t task_woken = pdFALSE;
     if (display && display->vsync) {
+        if (bmx_esp32_rgb_trace_vsync) bmx_esp32_rgb_trace_vsync();
         xSemaphoreGiveFromISR(display->vsync, &task_woken);
     }
     return task_woken == pdTRUE;
@@ -249,7 +269,7 @@ int32_t bmx_esp32_rgb_display_present(void *handle, uint8_t *pixels,
     }
 
     if (display->framebuffer_count == 3 && display->pending_index >= 0) {
-        if (xSemaphoreTake(display->frame_complete, pdMS_TO_TICKS(1000)) != pdTRUE) {
+        if (wait_frame_complete(display) != pdTRUE) {
             return ESP_ERR_TIMEOUT;
         }
         display->awaiting_frame_complete = 0;
@@ -283,7 +303,7 @@ int32_t bmx_esp32_rgb_display_present(void *handle, uint8_t *pixels,
         return ESP_OK;
     }
 
-    if (xSemaphoreTake(display->frame_complete, pdMS_TO_TICKS(1000)) != pdTRUE) {
+    if (wait_frame_complete(display) != pdTRUE) {
         return ESP_ERR_TIMEOUT;
     }
     display->awaiting_frame_complete = 0;
@@ -338,7 +358,7 @@ int32_t bmx_esp32_rgb_display_present_regions(void *handle, uint8_t *pixels,
     }
 
     if (display->framebuffer_count == 3 && display->pending_index >= 0) {
-        if (xSemaphoreTake(display->frame_complete, pdMS_TO_TICKS(1000)) != pdTRUE) {
+        if (wait_frame_complete(display) != pdTRUE) {
             return ESP_ERR_TIMEOUT;
         }
         display->awaiting_frame_complete = 0;
@@ -373,7 +393,7 @@ int32_t bmx_esp32_rgb_display_present_regions(void *handle, uint8_t *pixels,
         display->render_index = display->spare_index;
         display->spare_index = -1;
     } else {
-        if (xSemaphoreTake(display->frame_complete, pdMS_TO_TICKS(1000)) != pdTRUE) {
+        if (wait_frame_complete(display) != pdTRUE) {
             return ESP_ERR_TIMEOUT;
         }
         display->awaiting_frame_complete = 0;
@@ -383,11 +403,13 @@ int32_t bmx_esp32_rgb_display_present_regions(void *handle, uint8_t *pixels,
     }
 
     if (display->framebuffer_count == 2 && preserve_contents) {
+        if (bmx_esp32_rgb_trace_preserve) bmx_esp32_rgb_trace_preserve(1);
         const int separate = rgb_prefer_separate(width, height, count,
             dirty_x1 - dirty_x0, dirty_y1 - dirty_y0);
         rgb_copy_damage(display->framebuffers[display->render_index], render,
             stride, x, y, width, height, count, dirty_x0, dirty_y0,
             dirty_x1, dirty_y1, separate);
+        if (bmx_esp32_rgb_trace_preserve) bmx_esp32_rgb_trace_preserve(0);
     } else {
         bmx_esp32_rgb_display_preserve_next(display,
             display->framebuffers[display->render_index], render,
