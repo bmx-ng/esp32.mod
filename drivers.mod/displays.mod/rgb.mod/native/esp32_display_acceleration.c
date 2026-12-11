@@ -8,6 +8,7 @@
 
 #if SOC_PPA_SUPPORTED
 #include "driver/ppa.h"
+#include "esp_cache.h"
 
 /* The fixed cost of a blocking PPA transaction outweighs software for very
  * small rectangles. This conservative threshold can be tuned independently
@@ -16,6 +17,13 @@
 
 static ppa_client_handle_t bmx_esp32_ppa_fill_client;
 static ppa_client_handle_t bmx_esp32_ppa_srm_client;
+
+static int ppa_output_aligned(const void *pixels, int32_t stride, int32_t height) {
+    size_t alignment = esp_cache_get_line_size_by_addr(pixels);
+    uint64_t bytes = (uint64_t)(uint32_t)stride * (uint32_t)height;
+    return bytes <= UINT32_MAX && (!alignment ||
+        (((uintptr_t)pixels | bytes) & (alignment - 1)) == 0);
+}
 
 static int bmx_esp32_ppa_ensure_fill_client(void) {
     if (bmx_esp32_ppa_fill_client) return 1;
@@ -120,7 +128,8 @@ int32_t bmx_embedded_display_accelerate_blit_rgb565(uint8_t *target,
      * native fallback preserves identical pixels on every target. */
     if (opacity != 255) return 0;
 
-    if (!bmx_esp32_ppa_ensure_srm_client()) return 0;
+    if (!ppa_output_aligned(target, target_stride, target_height) ||
+            !bmx_esp32_ppa_ensure_srm_client()) return 0;
 
     const ppa_srm_oper_config_t config = {
         .in = {
@@ -181,6 +190,7 @@ int32_t bmx_embedded_display_accelerate_fill_rgb565(uint8_t *pixels,
     if (!pixels || stride != buffer_width * 2 || buffer_width <= 0 ||
             buffer_height <= 0 || x < 0 || y < 0 || width <= 0 || height <= 0 ||
             (uint64_t)(uint32_t)width * (uint32_t)height < BMX_ESP32_PPA_FILL_MIN_PIXELS ||
+            !ppa_output_aligned(pixels, stride, buffer_height) ||
             !bmx_esp32_ppa_ensure_fill_client()) return 0;
 
     const ppa_fill_oper_config_t config = {

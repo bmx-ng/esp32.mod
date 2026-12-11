@@ -6,6 +6,7 @@
 #include "soc/soc_caps.h"
 
 #if SOC_LCD_RGB_SUPPORTED
+#include "esp32_rgb_preserve.h"
 #include "esp_err.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_rgb.h"
@@ -39,18 +40,6 @@ static int32_t last_error;
 int32_t bmx_esp32_rgb_display_supported(void) { return 1; }
 int32_t bmx_esp32_rgb_display_last_error(void) { return last_error; }
 
-static void bmx_esp32_rgb_display_copy_region(
-        const bmx_esp32_rgb_display_t *display, uint8_t *destination,
-        const uint8_t *source, int32_t x0, int32_t y0,
-        int32_t x1, int32_t y1) {
-    const size_t row_bytes = (size_t)(x1 - x0) * 2U;
-    for (int32_t row = y0; row < y1; ++row) {
-        memcpy(destination + (size_t)row * display->stride + (size_t)x0 * 2U,
-            source + (size_t)row * display->stride + (size_t)x0 * 2U,
-            row_bytes);
-    }
-}
-
 static void bmx_esp32_rgb_display_preserve_next(
         bmx_esp32_rgb_display_t *display, uint8_t *destination,
         const uint8_t *source, int32_t x0, int32_t y0,
@@ -64,11 +53,11 @@ static void bmx_esp32_rgb_display_preserve_next(
        source. Bring it through the preceding frame before applying the
        current changes. Double buffering is only one frame behind. */
     if (display->framebuffer_count == 3 && display->previous_dirty_valid) {
-        bmx_esp32_rgb_display_copy_region(display, destination, source,
+        rgb_copy_region(display->stride, destination, source,
             display->previous_dirty_x0, display->previous_dirty_y0,
             display->previous_dirty_x1, display->previous_dirty_y1);
     }
-    bmx_esp32_rgb_display_copy_region(display, destination, source,
+    rgb_copy_region(display->stride, destination, source,
         x0, y0, x1, y1);
 
     if (display->framebuffer_count == 3) {
@@ -272,7 +261,7 @@ int32_t bmx_esp32_rgb_display_present(void *handle, uint8_t *pixels,
 
     uint8_t *render = display->framebuffers[display->render_index];
     if (pixels != render) {
-        bmx_esp32_rgb_display_copy_region(display, render, pixels,
+        rgb_copy_region(display->stride, render, pixels,
             x0, y0, x1, y1);
     }
 
@@ -322,8 +311,8 @@ int32_t bmx_esp32_rgb_display_present_regions(void *handle, uint8_t *pixels,
 
     for (int32_t index = 0; index < count; ++index) {
         if (x[index] < 0 || y[index] < 0 || width[index] <= 0 || height[index] <= 0 ||
-                x[index] + width[index] > display->width ||
-                y[index] + height[index] > display->height) return ESP_ERR_INVALID_ARG;
+                width[index] > display->width - x[index] ||
+                height[index] > display->height - y[index]) return ESP_ERR_INVALID_ARG;
     }
 
     int32_t dirty_x0 = x[0];
@@ -393,9 +382,17 @@ int32_t bmx_esp32_rgb_display_present_regions(void *handle, uint8_t *pixels,
         display->render_index = old_scan_index;
     }
 
-    bmx_esp32_rgb_display_preserve_next(display,
-        display->framebuffers[display->render_index], render,
-        dirty_x0, dirty_y0, dirty_x1, dirty_y1, preserve_contents);
+    if (display->framebuffer_count == 2 && preserve_contents) {
+        const int separate = rgb_prefer_separate(width, height, count,
+            dirty_x1 - dirty_x0, dirty_y1 - dirty_y0);
+        rgb_copy_damage(display->framebuffers[display->render_index], render,
+            stride, x, y, width, height, count, dirty_x0, dirty_y0,
+            dirty_x1, dirty_y1, separate);
+    } else {
+        bmx_esp32_rgb_display_preserve_next(display,
+            display->framebuffers[display->render_index], render,
+            dirty_x0, dirty_y0, dirty_x1, dirty_y1, preserve_contents);
+    }
     return ESP_OK;
 }
 
