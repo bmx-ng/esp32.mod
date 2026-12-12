@@ -287,7 +287,13 @@ int32_t bmx_esp32_rgb_display_present(void *handle, uint8_t *pixels,
 
     xSemaphoreTake(display->frame_complete, 0);
     display->awaiting_frame_complete = 1;
-    esp_err_t result = esp_lcd_panel_draw_bitmap(display->panel, x0, y0, x1, y1, render);
+    /* With an owned scanout buffer, ESP-IDF writes back only the submitted
+       rows before switching the DMA link. CPU preservation (including a
+       deferred repair after a discard) can also have dirtied other rows.
+       Publish the whole buffer, as in present_regions. This does not copy
+       the pixels. Keep the original damage bounds for preservation below. */
+    esp_err_t result = esp_lcd_panel_draw_bitmap(display->panel, 0, 0,
+        display->width, display->height, render);
     if (result != ESP_OK) {
         display->awaiting_frame_complete = 0;
         return result;
