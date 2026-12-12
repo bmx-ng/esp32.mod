@@ -177,6 +177,10 @@ Type TESP32RGBDisplay Extends TDisplay
 		Return result
 	End Method
 
+	Method CanDeferPreservation:Int(source:TDisplayBuffer) Override
+		Return handle <> Null And framebufferCount = 2 And source And source = buffer And source.Pixels() = framebuffer
+	End Method
+
 	Method FramebufferCount:Int()
 		Return framebufferCount
 	End Method
